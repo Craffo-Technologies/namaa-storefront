@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.3.13";
+  var VERSION = "0.3.14";
   var DEFAULT_APP_ID = 616179871;
   var STYLE_ID = "namaa-widget-styles";
   var pendingAction = null;
@@ -37,21 +37,6 @@
   }
 
   function apiOrigin() {
-    var scripts = document.getElementsByTagName("script");
-    var i;
-    var src;
-
-    for (i = 0; i < scripts.length; i += 1) {
-      src = scripts[i].src || "";
-      if (src.indexOf("namaa-storefront") !== -1) {
-        try {
-          return new URL(src).origin;
-        } catch (error) {
-          break;
-        }
-      }
-    }
-
     return "https://nama.craffo.com";
   }
 
