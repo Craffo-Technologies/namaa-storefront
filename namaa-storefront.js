@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.4.1";
+  var VERSION = "0.4.2";
   var DEFAULT_APP_ID = 616179871;
   var STYLE_ID = "namaa-widget-styles";
   var APPEARANCE_STYLE_ID = "namaa-appearance-styles";
@@ -148,8 +148,21 @@
       ".namaa-account__cancel:disabled { opacity: .65; cursor: wait; }",
       "@media (max-width: 520px) { .namaa-account { padding: 14px 14px 4px; } .namaa-account__row { align-items: stretch; flex-direction: column; gap: 12px; } .namaa-account__cancel { width: 100%; } }",
       ".namaa-cart-badge { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 10px; border-radius: 999px; background: var(--namaa-bg); color: var(--namaa-primary); border: 1px solid var(--namaa-border); font-family: var(--namaa-font); font-size: 12px; font-weight: 700; line-height: 1.4; }",
-      ".namaa-card-badge { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; margin: 0 0 8px; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--namaa-primary) 10%, transparent); color: var(--namaa-primary) !important; font-family: var(--namaa-font); font-size: 12px; font-weight: 700; line-height: 1.5; text-decoration: none !important; }",
-      ".namaa-card-badge:hover { background: color-mix(in srgb, var(--namaa-primary) 16%, transparent); }",
+      // The card badge has its own tokens, so the product button color never changes it by surprise.
+      ".namaa-card-badge { --namaa-badge: var(--color-primary, var(--theme-primary-color, #111111)); --namaa-badge-on: var(--namaa-on-primary); --namaa-badge-radius: 999px; --namaa-badge-font-size: 12px; --namaa-badge-padding: 3px 10px; display: inline-flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; margin: 0 0 8px; padding: var(--namaa-badge-padding); border: 1px solid transparent; border-radius: var(--namaa-badge-radius); font-family: var(--namaa-font); font-size: var(--namaa-badge-font-size); font-weight: 700; line-height: 1.5; text-decoration: none !important; transition: background-color .15s, color .15s; }",
+      ".namaa-card-badge i { font-size: 1.1em; line-height: 1; }",
+      ".namaa-card-badge--soft { background: color-mix(in srgb, var(--namaa-badge) 12%, transparent); color: var(--namaa-badge-text, var(--namaa-badge)) !important; }",
+      ".namaa-card-badge--soft:hover { background: color-mix(in srgb, var(--namaa-badge) 18%, transparent); }",
+      ".namaa-card-badge--filled { background: var(--namaa-badge); color: var(--namaa-badge-text, var(--namaa-badge-on)) !important; }",
+      ".namaa-card-badge--filled:hover { background: color-mix(in srgb, var(--namaa-badge) 88%, #000); }",
+      ".namaa-card-badge--outlined { background: transparent; border-color: var(--namaa-badge); color: var(--namaa-badge-text, var(--namaa-badge)) !important; }",
+      ".namaa-card-badge--outlined:hover { background: color-mix(in srgb, var(--namaa-badge) 8%, transparent); }",
+      ".namaa-card-badge--text { padding: 0; background: transparent; color: var(--namaa-badge-text, var(--namaa-badge)) !important; }",
+      ".namaa-card-badge--text:hover { text-decoration: underline !important; }",
+      ".namaa-card-badge--rounded { --namaa-badge-radius: 6px; }",
+      ".namaa-card-badge--square { --namaa-badge-radius: 2px; }",
+      ".namaa-card-badge--medium { --namaa-badge-font-size: 13px; --namaa-badge-padding: 5px 12px; }",
+      ".namaa-card-badge:focus-visible { outline: 2px solid var(--namaa-badge); outline-offset: 2px; }",
       ".namaa-modal { position: fixed; inset: 0; z-index: 99999; display: none; }",
       ".namaa-modal.is-open { display: flex; align-items: flex-end; justify-content: center; }",
       ".namaa-modal__backdrop { position: absolute; inset: 0; background: rgba(17,24,39,.5); }",
@@ -1142,7 +1155,23 @@
 
     // Same specificity as the theme defaults, written later, so it wins; a theme developer's
     // `html .namaa-widget { ... }` is more specific and wins over both.
-    el.textContent = rules.length ? ".namaa-widget, .namaa-card-badge { " + rules.join("; ") + "; }" : "";
+    el.textContent =
+      (rules.length ? ".namaa-widget { " + rules.join("; ") + "; }" : "") + badgeColorRule(cardState.appearance || {});
+  }
+
+  // The badge's own colors. Same specificity as its defaults, written later; `html .namaa-card-badge` beats both.
+  function badgeColorRule(appearance) {
+    var rules = [];
+
+    if (HEX_COLOR.test(appearance.card_badge_color || "")) {
+      rules.push("--namaa-badge: " + appearance.card_badge_color);
+    }
+
+    if (HEX_COLOR.test(appearance.card_badge_text_color || "")) {
+      rules.push("--namaa-badge-text: " + appearance.card_badge_text_color);
+    }
+
+    return rules.length ? " .namaa-card-badge { " + rules.join("; ") + "; }" : "";
   }
 
   function safeQuery(selector) {
@@ -2152,6 +2181,40 @@
     return "auto";
   }
 
+  var BADGE_STYLES = ["soft", "filled", "outlined", "text"];
+  var BADGE_SHAPES = ["pill", "rounded", "square"];
+  var BADGE_SIZES = ["small", "medium"];
+  var BADGE_ICONS = { rotate: "sicon-rotate", calendar: "sicon-calendar-time" };
+
+  function option(allowed, key, fallback) {
+    var value = (cardState.appearance || {})[key];
+
+    return allowed.indexOf(value) !== -1 ? value : fallback;
+  }
+
+  function badgeClass() {
+    return [
+      "namaa-card-badge",
+      "namaa-card-badge--" + option(BADGE_STYLES, "card_badge_style", "soft"),
+      "namaa-card-badge--" + option(BADGE_SHAPES, "card_badge_shape", "pill"),
+      "namaa-card-badge--" + option(BADGE_SIZES, "card_badge_size", "small"),
+    ].join(" ");
+  }
+
+  function addBadgeIcon(badge) {
+    var icon = BADGE_ICONS[(cardState.appearance || {}).card_badge_icon];
+    var node;
+
+    if (!icon) {
+      return;
+    }
+
+    node = document.createElement("i");
+    node.className = icon;
+    node.setAttribute("aria-hidden", "true");
+    badge.insertBefore(node, badge.firstChild);
+  }
+
   function decorateCards() {
     if (!cardState.enabled) {
       return;
@@ -2173,9 +2236,11 @@
 
       url = cardUrl(card, id);
       badge = document.createElement(url ? "a" : "span");
-      badge.className = "namaa-card-badge";
+      badge.className = badgeClass();
+      badge.setAttribute("data-namaa-style", option(BADGE_STYLES, "card_badge_style", "soft"));
       badge.setAttribute("data-product-id", id);
       badge.textContent = badgeText(info);
+      addBadgeIcon(badge);
 
       if (url) {
         badge.href = url;
