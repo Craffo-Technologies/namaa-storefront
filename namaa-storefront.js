@@ -1,9 +1,13 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.3.14";
+  var VERSION = "0.4.0";
   var DEFAULT_APP_ID = 616179871;
   var STYLE_ID = "namaa-widget-styles";
+  var APPEARANCE_STYLE_ID = "namaa-appearance-styles";
+  var HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+  // [cards, button] radius per corners setting; "theme" is absent so the theme radius stays.
+  var CORNERS = { square: ["2px", "2px"], rounded: ["12px", "12px"], pill: ["16px", "999px"] };
   var pendingAction = null;
   var interceptBound = false;
   var currencyBound = false;
@@ -22,7 +26,12 @@
     buyMode: "subscribe",
     couponEnsured: "",
     pendingCoupon: null,
+    preview: false,
+    inSheet: false,
+    mountTarget: null,
   };
+  var cardState = { storeId: null, known: {}, queued: {}, timer: null, observer: null, appearance: {} };
+  var sheetEl = null;
 
   function configGet(key) {
     try {
@@ -77,7 +86,7 @@
     }
 
     el.textContent = [
-      ".namaa-widget, .namaa-banner, .namaa-cart-badge, .namaa-modal, .namaa-account { --namaa-primary: var(--color-primary, var(--theme-primary-color, #111111)); --namaa-primary-dark: var(--color-primary-dark, var(--namaa-primary)); --namaa-on-primary: " +
+      ".namaa-widget, .namaa-banner, .namaa-cart-badge, .namaa-modal, .namaa-account, .namaa-card-badge { --namaa-primary: var(--color-primary, var(--theme-primary-color, #111111)); --namaa-primary-dark: var(--color-primary-dark, var(--namaa-primary)); --namaa-on-primary: " +
         onPrimary +
         "; --namaa-text: var(--main-text-color, inherit); --namaa-muted: var(--color-text, #6b7280); --namaa-bg: var(--color-grey, #f5f7f9); --namaa-border: var(--color-light-grey, #eeeeee); --namaa-radius: var(--s-radius, 12px); --namaa-font: var(--font-main, inherit); }",
       "html.namaa-active[data-namaa-product] salla-add-product-button[type='submit'], html.namaa-active[data-namaa-product] salla-add-product-button[data-testid='store-product-add-to-cart'] { position:absolute !important; width:1px !important; height:1px !important; padding:0 !important; margin:-1px !important; overflow:hidden !important; clip:rect(0,0,0,0) !important; white-space:nowrap !important; border:0 !important; }",
@@ -92,7 +101,7 @@
       ".namaa-radio { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 2px; border: 2px solid var(--namaa-border); border-radius: 999px; }",
       ".namaa-choice.is-selected .namaa-radio { border-color: var(--namaa-primary); box-shadow: inset 0 0 0 4px var(--namaa-primary); }",
       ".namaa-choice__copy { display: grid; gap: 6px; min-width: 0; }",
-      ".namaa-choice__label { font-weight: 700; }",
+      ".namaa-choice__label { font-weight: 700; overflow-wrap: anywhere; }",
       ".namaa-choice__hint { font-size: 12px; color: var(--namaa-muted); }",
       ".namaa-learn { display: block; width: 100%; margin-top: 10px; background: none; border: 0; padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--namaa-muted); cursor: pointer; text-align: center; text-decoration: none; }",
       ".namaa-learn:hover { color: var(--namaa-primary); text-decoration: underline; }",
@@ -108,10 +117,17 @@
       ".namaa-chip { appearance: none; border: 1px solid var(--namaa-border); background: #fff; border-radius: 999px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; color: inherit; }",
       ".namaa-chip.is-selected { border-color: var(--namaa-primary); box-shadow: 0 0 0 1px var(--namaa-primary); font-weight: 700; }",
       ".namaa-actions { margin-top: 12px; }",
-      ".namaa-btn { appearance: none; border: 0; border-radius: var(--namaa-radius); padding: 13px 16px; font: inherit; font-weight: 800; cursor: pointer; width: 100%; }",
+      ".namaa-btn { appearance: none; border: 0; border-radius: var(--namaa-btn-radius, var(--namaa-radius)); padding: 13px 16px; font: inherit; font-weight: 800; cursor: pointer; width: 100%; }",
       ".namaa-btn:disabled { opacity: .65; cursor: wait; }",
       ".namaa-btn--primary { background: var(--namaa-primary); color: var(--namaa-on-primary); }",
       ".namaa-btn--primary:hover { background: var(--namaa-primary-dark); }",
+      ".namaa-widget--btn-outlined .namaa-btn--primary { background: transparent; color: var(--namaa-primary); box-shadow: inset 0 0 0 1.5px var(--namaa-primary); }",
+      ".namaa-widget--btn-outlined .namaa-btn--primary:hover { background: color-mix(in srgb, var(--namaa-primary) 8%, transparent); }",
+      ".namaa-widget--side_by_side .namaa-choices { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }",
+      ".namaa-widget--side_by_side .namaa-choice { flex-direction: column; gap: 8px; padding: 10px 12px; }",
+      ".namaa-widget--side_by_side .namaa-money { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px; }",
+      ".namaa-widget--side_by_side .namaa-save { flex-wrap: wrap; row-gap: 2px; }",
+      ".namaa-widget--side_by_side .namaa-save__amt { margin-inline-start: 6px; padding-inline-start: 0; border-inline-start: 0; }",
       ".namaa-banner { background: var(--namaa-bg); border: 1px solid var(--namaa-border); border-radius: var(--namaa-radius); padding: 14px 16px; margin: 0 0 20px; direction: rtl; text-align: right; display: block; font-family: var(--namaa-font); color: var(--namaa-text); }",
       ".namaa-banner strong { display: block; color: var(--namaa-primary); margin-bottom: 4px; }",
       ".namaa-banner p { margin: 0; font-size: 13px; line-height: 1.7; color: var(--namaa-muted); }",
@@ -135,7 +151,14 @@
       ".namaa-account__cancel:disabled { opacity: .65; cursor: wait; }",
       "@media (max-width: 520px) { .namaa-account { padding: 14px 14px 4px; } .namaa-account__row { align-items: stretch; flex-direction: column; gap: 12px; } .namaa-account__cancel { width: 100%; } }",
       ".namaa-cart-badge { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 10px; border-radius: 999px; background: var(--namaa-bg); color: var(--namaa-primary); border: 1px solid var(--namaa-border); font-family: var(--namaa-font); font-size: 12px; font-weight: 700; line-height: 1.4; }",
-      ".namaa-modal { position: fixed; inset: 0; z-index: 99999; display: none; }",
+      ".namaa-modal { position: fixed; inset: 0; z-index: 100000; display: none; }",
+      ".namaa-sheet { z-index: 99999; }",
+      ".namaa-sheet .namaa-modal__dialog { max-height: 90vh; overflow-y: auto; }",
+      ".namaa-sheet__title { margin: 0 0 4px; font-size: 17px; font-weight: 800; padding-left: 36px; }",
+      ".namaa-sheet__status { margin: 8px 0 4px; font-size: 13px; color: var(--color-text, #6b7280); }",
+      ".namaa-sheet .namaa-widget { margin: 12px 0 0; }",
+      ".namaa-card-badge { appearance: none; display: inline-flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; margin: 0 0 8px; padding: 3px 10px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--namaa-primary) 10%, transparent); color: var(--namaa-primary); font-family: var(--namaa-font); font-size: 12px; font-weight: 700; line-height: 1.5; cursor: pointer; }",
+      ".namaa-card-badge:hover { background: color-mix(in srgb, var(--namaa-primary) 16%, transparent); }",
       ".namaa-modal.is-open { display: flex; align-items: flex-end; justify-content: center; }",
       ".namaa-modal__backdrop { position: absolute; inset: 0; background: rgba(17,24,39,.5); }",
       ".namaa-modal__dialog { position: relative; width: 100%; max-width: 420px; background: #fff; border-radius: 16px 16px 0 0; padding: 22px 20px calc(16px + env(safe-area-inset-bottom, 0px)); direction: rtl; text-align: right; box-shadow: 0 -12px 40px rgba(17,24,39,.18); font-family: var(--font-main, inherit); color: var(--main-text-color, inherit); }",
@@ -354,7 +377,7 @@
     }
 
     if (!product || typeof product.getPrice !== "function") {
-      applyLivePrice(visibleSallaPrice());
+      applyLivePrice(widgetState.inSheet ? null : visibleSallaPrice());
       return;
     }
 
@@ -372,10 +395,10 @@
         return product.getPrice(payload);
       })
       .then(function (response) {
-        applyLivePrice(parseSallaPricePayload(response) || visibleSallaPrice());
+        applyLivePrice(parseSallaPricePayload(response) || (widgetState.inSheet ? null : visibleSallaPrice()));
       })
       .catch(function () {
-        applyLivePrice(visibleSallaPrice());
+        applyLivePrice(widgetState.inSheet ? null : visibleSallaPrice());
       });
   }
 
@@ -420,16 +443,20 @@
     return html;
   }
 
-  function savingsLine(offer, listPrice) {
+  function savingsLine(offer, listPrice, show) {
     var now = offerPrice(offer, listPrice);
     var saved = listPrice > 0 ? Math.round((listPrice - now) * 100) / 100 : 0;
     var percent = offer && offer.discount_percent != null ? Number(offer.discount_percent) : 0;
 
-    if (!(saved > 0)) {
+    if (!(saved > 0) || show === "none") {
       return "";
     }
 
-    if (percent > 0) {
+    if (percent > 0 && show === "percent") {
+      return '<span class="namaa-save"><span class="namaa-save__pct">وفر ' + percent + "%</span></span>";
+    }
+
+    if (percent > 0 && show !== "amount") {
       return (
         '<span class="namaa-save"><span class="namaa-save__pct">وفر ' +
         percent +
@@ -440,6 +467,22 @@
     }
 
     return '<span class="namaa-save"><span class="namaa-save__pct">وفر ' + formatMoney(saved) + "</span></span>";
+  }
+
+  function subscriptionTitle(appearance, offerCount, offer) {
+    var title = appearance.subscription_title;
+
+    if (offerCount === 1) {
+      return (title || "اشتراك") + " · " + ((offer && offer.label) || "اشتراك دوري");
+    }
+
+    return title || "اشتراك دوري";
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
   }
 
   function shippingLine(offer) {
@@ -529,6 +572,10 @@
   }
 
   function productForm() {
+    if (widgetState.inSheet) {
+      return null;
+    }
+
     var btn =
       document.querySelector('salla-add-product-button[data-testid="store-product-add-to-cart"]') ||
       document.querySelector('salla-add-product-button[type="submit"]');
@@ -545,6 +592,11 @@
     var productId = widgetState.productId || currentProductId();
     var scoped;
 
+    // The sheet sells a product from a card; the page's own options belong to another product.
+    if (widgetState.inSheet) {
+      return null;
+    }
+
     if (productId) {
       scoped = document.querySelector('salla-product-options[product-id="' + productId + '"]');
     }
@@ -553,6 +605,10 @@
   }
 
   function readQuantity() {
+    if (widgetState.inSheet) {
+      return 1;
+    }
+
     var form = productForm();
     var el =
       (form && form.querySelector("salla-quantity-input")) ||
@@ -1066,6 +1122,114 @@
     document.documentElement.setAttribute("data-namaa-product", productId);
   }
 
+  function showNativeAtc() {
+    document.documentElement.classList.remove("namaa-active");
+  }
+
+  function widgetAppearance() {
+    var appearance = widgetState.config && widgetState.config.appearance;
+
+    if (appearance && typeof appearance === "object") {
+      return appearance;
+    }
+
+    return cardState.appearance || {};
+  }
+
+  function applyAppearanceStyles(appearance) {
+    var el = document.getElementById(APPEARANCE_STYLE_ID);
+    var accent = HEX_COLOR.test(appearance.accent_color || "") ? appearance.accent_color : "";
+    var onAccent = HEX_COLOR.test(appearance.accent_text_color || "") ? appearance.accent_text_color : "";
+    var rules = [];
+
+    if (accent) {
+      rules.push("--namaa-primary: " + accent, "--namaa-primary-dark: color-mix(in srgb, " + accent + " 85%, #000)");
+    }
+
+    if (onAccent) {
+      rules.push("--namaa-on-primary: " + onAccent);
+    }
+
+    if (CORNERS[appearance.corners]) {
+      rules.push("--namaa-radius: " + CORNERS[appearance.corners][0], "--namaa-btn-radius: " + CORNERS[appearance.corners][1]);
+    }
+
+    if (!el) {
+      el = document.createElement("style");
+      el.id = APPEARANCE_STYLE_ID;
+      el.type = "text/css";
+      document.head.appendChild(el);
+    }
+
+    // Same specificity as the theme defaults, written later, so it wins; a theme developer's
+    // `html .namaa-widget { ... }` is more specific and wins over both.
+    el.textContent = rules.length ? ".namaa-widget, .namaa-card-badge { " + rules.join("; ") + "; }" : "";
+  }
+
+  function safeQuery(selector) {
+    var el;
+
+    if (!selector || typeof selector !== "string") {
+      return null;
+    }
+
+    try {
+      el = document.querySelector(selector);
+    } catch (error) {
+      console.warn("[Namaa] custom selector is not valid", selector);
+      return null;
+    }
+
+    if (!el || /^(HTML|HEAD|SCRIPT|STYLE|TEMPLATE)$/.test(el.tagName) || el.closest("#namaa-widget-container")) {
+      return null;
+    }
+
+    return el;
+  }
+
+  function placeAt(target, where, node) {
+    var positions = { before: "beforebegin", after: "afterend", prepend: "afterbegin", append: "beforeend" };
+
+    if (!target) {
+      return false;
+    }
+
+    target.insertAdjacentElement(positions[where] || "beforebegin", node);
+    return true;
+  }
+
+  // Where the merchant asked for it, else the automatic spot. Returns the position used, or "".
+  function mountWidget(node, appearance) {
+    var slot = document.querySelector('[data-namaa-slot="product"]');
+    var position = appearance.position || "auto";
+
+    if (widgetState.mountTarget) {
+      widgetState.mountTarget.appendChild(node);
+      return "sheet";
+    }
+
+    if (slot) {
+      slot.appendChild(node);
+      return "slot";
+    }
+
+    if (position === "custom" && placeAt(safeQuery(appearance.custom_selector), appearance.custom_placement || "before", node)) {
+      return "custom";
+    }
+
+    if (position === "custom") {
+      console.warn("[Namaa] custom position not found, using automatic", appearance.custom_selector);
+    }
+
+    return mountAfterAnchor(node) ? "auto" : "";
+  }
+
+  function emit(name, detail) {
+    try {
+      document.dispatchEvent(new CustomEvent(name, { detail: detail }));
+    } catch (error) {}
+  }
+
   function mountAfterAnchor(node) {
     var qtyBox = document.querySelector(".sticky-product-bar__quantity");
     var submitBtn = document.querySelector('salla-add-product-button[type="submit"]');
@@ -1092,7 +1256,11 @@
       return true;
     }
 
-    console.warn("[Namaa] no mount target found");
+    if (productForm()) {
+      productForm().appendChild(node);
+      return true;
+    }
+
     return false;
   }
 
@@ -1102,6 +1270,8 @@
     var listPrice;
     var existing;
     var isBoth;
+    var appearance;
+    var position;
 
     if (!config || !config.offers || !config.offers.length) {
       return;
@@ -1119,15 +1289,27 @@
       existing.parentNode.removeChild(existing);
     }
 
-    hideNativeAtc(widgetState.productId);
+    if (!widgetState.inSheet) {
+      hideNativeAtc(widgetState.productId);
+    }
+
     injectStyles();
+
+    appearance = widgetAppearance();
+    applyAppearanceStyles(appearance);
 
     root = document.createElement("div");
     root.id = "namaa-widget-container";
-    root.className = "namaa-widget namaa-widget-container";
+    root.className =
+      "namaa-widget namaa-widget-container namaa-widget--" +
+      (appearance.layout === "side_by_side" ? "side_by_side" : "stacked") +
+      " namaa-widget--btn-" +
+      (appearance.button_style === "outlined" ? "outlined" : "filled");
+    root.setAttribute("data-namaa-layout", appearance.layout === "side_by_side" ? "side_by_side" : "stacked");
+    root.setAttribute("data-namaa-button", appearance.button_style === "outlined" ? "outlined" : "filled");
     root.innerHTML = '<div class="namaa-choices"></div><div class="namaa-sub-extra"></div><div class="namaa-actions"></div>';
 
-    widgetState.buyMode = widgetState.buyMode || "subscribe";
+    widgetState.buyMode = isBoth ? widgetState.buyMode || "subscribe" : "subscribe";
     if (!widgetState.selectedOffer) {
       widgetState.selectedOffer = decorateOffer(config.offers[0], listPrice);
     }
@@ -1150,11 +1332,12 @@
         choices.appendChild(
           choiceButton({
             selected: !subscribeSelected,
-            label: "شراء لمرة واحدة",
+            label: escapeHtml(appearance.one_time_title || "شراء لمرة واحدة"),
             priceHtml: moneyStack(listPrice, widgetState.regularPrice),
             onClick: function () {
               widgetState.buyMode = "one_time";
               paint();
+              emitChoice();
             },
           })
         );
@@ -1163,12 +1346,13 @@
       choices.appendChild(
         choiceButton({
           selected: subscribeSelected,
-          label: config.offers.length === 1 ? "اشتراك · " + (offer.label || "اشتراك دوري") : "اشتراك دوري",
-          saveHtml: savingsLine(offer, listPrice) + shippingLine(offer),
+          label: escapeHtml(subscriptionTitle(appearance, config.offers.length, offer)),
+          saveHtml: savingsLine(offer, listPrice, appearance.savings) + shippingLine(offer),
           priceHtml: moneyStack(subPrice, listPrice),
           onClick: function () {
             widgetState.buyMode = "subscribe";
             paint();
+            emitChoice();
           },
         })
       );
@@ -1189,6 +1373,7 @@
             event.stopPropagation();
             widgetState.selectedOffer = decorated;
             paint();
+            emitChoice();
           });
           chips.appendChild(chip);
         });
@@ -1199,11 +1384,19 @@
       cta = document.createElement("button");
       cta.type = "button";
       cta.className = "namaa-btn namaa-btn--primary";
-      cta.textContent = subscribeSelected ? "اشترك" : "أضف للسلة";
+      cta.textContent = subscribeSelected ? appearance.subscribe_label || "اشترك" : appearance.one_time_label || "أضف للسلة";
       cta.addEventListener("click", function () {
+        if (widgetState.preview) {
+          return;
+        }
+
         addWithAction(subscribeSelected ? "subscribe" : "one_time", cta);
       });
       actions.appendChild(cta);
+
+      if (appearance.show_learn_more === false) {
+        return;
+      }
 
       var learn = document.createElement("button");
       learn.type = "button";
@@ -1212,6 +1405,11 @@
       learn.textContent = "كيف تعمل الاشتراكات؟";
       learn.addEventListener("click", function (event) {
         event.stopPropagation();
+
+        if (widgetState.preview) {
+          return;
+        }
+
         openLearnMoreModal();
       });
       actions.appendChild(learn);
@@ -1241,14 +1439,34 @@
       return row;
     }
 
+    function emitChoice() {
+      emit("namaa:choice-changed", {
+        productId: widgetState.productId,
+        choice: widgetState.buyMode,
+        offer: widgetState.buyMode === "subscribe" && widgetState.selectedOffer ? widgetState.selectedOffer.key : null,
+      });
+    }
+
     paint();
     widgetState.paint = paint;
-    requestLivePrice();
 
-    if (!mountAfterAnchor(root)) {
+    position = mountWidget(root, appearance);
+
+    if (!position && !widgetState.inSheet) {
+      // Nowhere to put it: give the shopper back the store's own button.
+      console.warn("[Namaa] no mount target found");
+      showNativeAtc();
       return;
     }
 
+    root.setAttribute("data-namaa-position", position);
+    emit("namaa:widget-mounted", { productId: widgetState.productId, position: position, element: root });
+
+    if (widgetState.preview) {
+      return;
+    }
+
+    requestLivePrice();
     bindCartIntercept();
     bindProductFormWatch();
   }
@@ -1260,7 +1478,7 @@
   }
 
   function addWithAction(action, button) {
-    var productId = currentProductId() || widgetState.productId;
+    var productId = widgetState.inSheet ? widgetState.productId : currentProductId() || widgetState.productId;
     var offer = action === "subscribe" ? widgetState.selectedOffer : null;
 
     if (!productId) {
@@ -1302,8 +1520,20 @@
           } catch (error) {}
         }
         notifySuccess(action === "subscribe" ? "تمت إضافة الاشتراك إلى السلة" : "تمت الإضافة إلى السلة");
+
+        if (widgetState.inSheet) {
+          closeSheet();
+        }
       })
       .catch(function (error) {
+        var status = error && error.response && error.response.status;
+
+        // A card cannot pick product options; Salla refuses the add, so the shopper finishes on the product page.
+        if (widgetState.inSheet && status === 422 && widgetState.productUrl) {
+          window.location.href = widgetState.productUrl;
+          return;
+        }
+
         notifyError((error && error.message) || "تعذر الإضافة إلى السلة");
       })
       .then(function () {
@@ -1398,6 +1628,7 @@
 
   function cartBannerHost() {
     return (
+      document.querySelector('[data-namaa-slot="cart"]') ||
       document.querySelector(".main-content") ||
       document.querySelector(".cart-items, #cart-products, salla-cart-items, .cart-content") ||
       document.querySelector("main")
@@ -1791,8 +2022,6 @@
 
     loadStorefrontConfig(storeId, productId)
       .then(function (payload) {
-        var listPrice;
-
         if (window.Namaa) {
           window.Namaa.config = payload;
         }
@@ -1804,12 +2033,7 @@
           return;
         }
 
-        listPrice = pageStorePrice(payload.product && payload.product.price);
-        widgetState.config = payload;
-        widgetState.productId = String(productId);
-        widgetState.storePrice = listPrice;
-        widgetState.listPrice = toDisplayPrice(listPrice);
-        widgetState.selectedOffer = decorateOffer(payload.offers[0], widgetState.listPrice);
+        primeWidget(payload, productId, pageStorePrice(payload.product && payload.product.price));
 
         console.info("[Namaa] offer price", {
           storePrice: widgetState.storePrice,
@@ -1829,11 +2053,434 @@
       });
   }
 
+  function primeWidget(payload, productId, storePrice) {
+    widgetState.config = payload;
+    widgetState.productId = String(productId);
+    widgetState.storePrice = storePrice;
+    widgetState.listPrice = toDisplayPrice(storePrice);
+    widgetState.regularPrice = 0;
+    widgetState.selectedOffer = decorateOffer(payload.offers[0], widgetState.listPrice);
+    widgetState.buyMode = defaultBuyMode(payload);
+  }
+
+  // ---------- Product cards (home, category, search) and the quick-subscribe sheet ----------
+
+  function cardButtons() {
+    return Array.prototype.filter.call(
+      document.querySelectorAll('salla-add-product-button[product-id]:not([type="submit"])'),
+      function (btn) {
+        return !btn.closest(".namaa-sheet, #namaa-widget-container") && !btn.hasAttribute("data-testid");
+      }
+    );
+  }
+
+  function cardOf(btn) {
+    return (
+      btn.closest("custom-salla-product-card, salla-product-card, .s-product-card-entry, [class*='product-card']") ||
+      btn.parentElement
+    );
+  }
+
+  function cardUrl(card, productId) {
+    var link = card && card.querySelector("a[href]");
+    var info = cardState.known[productId];
+
+    return (info && info.url) || (link && link.getAttribute("href")) || "";
+  }
+
+  function scanCards() {
+    var ids = [];
+
+    cardButtons().forEach(function (btn) {
+      ids.push(String(btn.getAttribute("product-id")));
+    });
+
+    ids.forEach(function (id) {
+      if (/^\d+$/.test(id) && !(id in cardState.known)) {
+        cardState.queued[id] = true;
+      }
+    });
+
+    if (Object.keys(cardState.queued).length) {
+      window.clearTimeout(cardState.timer);
+      cardState.timer = window.setTimeout(fetchCardProducts, 120);
+    } else {
+      decorateCards();
+    }
+  }
+
+  function fetchCardProducts() {
+    var ids = Object.keys(cardState.queued).slice(0, 60);
+
+    ids.forEach(function (id) {
+      delete cardState.queued[id];
+      cardState.known[id] = null;
+    });
+
+    fetch(
+      apiOrigin() +
+        "/api/storefront/products?store_id=" +
+        encodeURIComponent(cardState.storeId) +
+        "&ids=" +
+        ids.join(",") +
+        "&t=" +
+        Date.now(),
+      { cache: "no-store", credentials: "omit" }
+    )
+      .then(function (response) {
+        return response.json();
+      })
+      .then(function (payload) {
+        var products = (payload && payload.products) || {};
+
+        cardState.appearance = (payload && payload.appearance) || cardState.appearance;
+        cardState.enabled = Boolean(payload && payload.show_on_cards);
+        cardState.guard = cardState.appearance.card_guard !== "off";
+
+        ids.forEach(function (id) {
+          cardState.known[id] = products[id] || false;
+        });
+
+        decorateCards();
+
+        if (Object.keys(cardState.queued).length) {
+          fetchCardProducts();
+        }
+      })
+      .catch(function (error) {
+        console.warn("[Namaa] card lookup failed", error);
+      });
+  }
+
+  function badgeText(info) {
+    var savings = cardState.appearance.savings;
+
+    if (cardState.appearance.card_badge_label) {
+      return cardState.appearance.card_badge_label;
+    }
+
+    var discount = Number(info.best_discount) || 0;
+
+    if (discount > 0 && savings !== "none" && savings !== "amount") {
+      return "اشترك ووفّر " + discount + "%";
+    }
+
+    return info.mode === "subscription" ? "متاح بالاشتراك فقط" : "متاح بالاشتراك";
+  }
+
+  function decorateCards() {
+    if (!cardState.enabled) {
+      return;
+    }
+
+    // Badges are optional; the subscription-only guard in bindCardGuard runs either way.
+
+    injectStyles();
+    applyAppearanceStyles(cardState.appearance || {});
+
+    cardButtons().forEach(function (btn) {
+      var id = String(btn.getAttribute("product-id"));
+      var info = cardState.known[id];
+      var card = cardOf(btn);
+      var host = btn.parentElement && btn.parentElement !== card ? btn.parentElement : btn;
+      var badge;
+
+      if (!info || !card || card.querySelector('.namaa-card-badge[data-product-id="' + id + '"]')) {
+        return;
+      }
+
+      btn.setAttribute("data-namaa-mode", info.mode);
+      badge = document.createElement("button");
+      badge.type = "button";
+      badge.className = "namaa-card-badge";
+      badge.setAttribute("data-product-id", id);
+      badge.textContent = badgeText(info);
+      badge.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        openCardAction(id, cardUrl(card, id));
+      });
+      host.parentNode.insertBefore(badge, host);
+    });
+  }
+
+  // A subscription-only product must not be added one-time from a card: its button opens the sheet instead.
+  // The merchant chooses whether cards open the quick sheet or the product page.
+  function openCardAction(productId, url) {
+    if (widgetState.preview) {
+      return;
+    }
+
+    if (cardState.appearance.card_action === "product_page" && url) {
+      window.location.href = url;
+      return;
+    }
+
+    openSheet(productId, url);
+  }
+
+  function bindCardGuard() {
+    document.addEventListener(
+      "click",
+      function (event) {
+        var btn = event.target && event.target.closest && event.target.closest('salla-add-product-button[product-id]:not([type="submit"])');
+        var id;
+        var info;
+
+        if (!btn || btn.closest(".namaa-sheet, #namaa-widget-container")) {
+          return;
+        }
+
+        id = String(btn.getAttribute("product-id"));
+        info = cardState.known[id];
+
+        if (!cardState.guard || !info || info.mode !== "subscription") {
+          return;
+        }
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        openCardAction(id, cardUrl(cardOf(btn), id));
+      },
+      true
+    );
+  }
+
+  function watchCards(storeId) {
+    if (!storeId || cardState.observer) {
+      return;
+    }
+
+    cardState.storeId = storeId;
+    bindCardGuard();
+    scanCards();
+
+    if (window.MutationObserver) {
+      cardState.observer = new MutationObserver(function () {
+        window.clearTimeout(watchCards._timer);
+        watchCards._timer = window.setTimeout(scanCards, 150);
+      });
+      cardState.observer.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  function productNeedsOptions(productId) {
+    var product = window.salla && window.salla.product;
+
+    if (!product || typeof product.getDetails !== "function") {
+      return Promise.resolve(false);
+    }
+
+    return Promise.race([
+      Promise.resolve(product.getDetails(productId, ["options"])).then(function (response) {
+        var data = (response && response.data) || {};
+        return Array.isArray(data.options) && data.options.length > 0;
+      }),
+      delay(2500).then(function () {
+        return false;
+      }),
+    ]).catch(function () {
+      return false;
+    });
+  }
+
+  function ensureSheet() {
+    if (sheetEl) {
+      return sheetEl;
+    }
+
+    sheetEl = document.createElement("div");
+    sheetEl.className = "namaa-modal namaa-sheet";
+    sheetEl.innerHTML =
+      '<div class="namaa-modal__backdrop" data-namaa-sheet-close="1"></div>' +
+      '<div class="namaa-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="namaa-sheet-title">' +
+      '<button type="button" class="namaa-modal__close" data-namaa-sheet-close="1" aria-label="إغلاق">×</button>' +
+      '<p class="namaa-modal__kicker">اشتراك</p>' +
+      '<h3 id="namaa-sheet-title" class="namaa-sheet__title"></h3>' +
+      '<p class="namaa-sheet__status"></p>' +
+      '<div class="namaa-sheet__body"></div>' +
+      "</div>";
+
+    sheetEl.addEventListener("click", function (event) {
+      if (event.target && event.target.getAttribute("data-namaa-sheet-close")) {
+        closeSheet();
+      }
+    });
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && sheetEl.classList.contains("is-open") && !(modalEl && modalEl.classList.contains("is-open"))) {
+        closeSheet();
+      }
+    });
+
+    document.body.appendChild(sheetEl);
+    return sheetEl;
+  }
+
+  function openSheet(productId, url) {
+    var sheet;
+    var status;
+
+    productId = String(productId);
+
+    // The product page already has its own widget; another product's card just links to that product.
+    if (widgetState.config && !widgetState.inSheet) {
+      if (url) {
+        window.location.href = url;
+      }
+
+      return;
+    }
+
+    injectStyles();
+    sheet = ensureSheet();
+    status = sheet.querySelector(".namaa-sheet__status");
+    sheet.querySelector(".namaa-sheet__title").textContent = "";
+    sheet.querySelector(".namaa-sheet__body").innerHTML = "";
+    status.textContent = "جارٍ التحميل…";
+    status.hidden = false;
+    sheet.classList.add("is-open");
+    document.body.style.overflow = "hidden";
+
+    productNeedsOptions(productId)
+      .then(function (needsOptions) {
+        if (needsOptions && url) {
+          window.location.href = url;
+          return null;
+        }
+
+        return loadStorefrontConfig(cardState.storeId || configGet("store.id"), productId);
+      })
+      .then(function (payload) {
+        if (!payload) {
+          return;
+        }
+
+        if (!payload.enabled || !payload.offers || !payload.offers.length) {
+          if (url) {
+            window.location.href = url;
+          } else {
+            closeSheet();
+          }
+
+          return;
+        }
+
+        primeWidget(payload, productId, Number(payload.product && payload.product.price) || 0);
+        widgetState.inSheet = true;
+        widgetState.productUrl = url;
+        widgetState.mountTarget = sheet.querySelector(".namaa-sheet__body");
+        sheet.querySelector(".namaa-sheet__title").textContent = (payload.product && payload.product.name) || "";
+        status.hidden = true;
+        renderProductWidget(true);
+        emit("namaa:sheet-opened", { productId: productId });
+      })
+      .catch(function (error) {
+        console.warn("[Namaa] sheet failed", error);
+        if (url) {
+          window.location.href = url;
+        } else {
+          closeSheet();
+        }
+      });
+  }
+
+  function closeSheet() {
+    var wasOpen = sheetEl && sheetEl.classList.contains("is-open");
+    var productId = widgetState.productId;
+
+    if (sheetEl) {
+      sheetEl.classList.remove("is-open");
+      sheetEl.querySelector(".namaa-sheet__body").innerHTML = "";
+    }
+
+    document.body.style.overflow = "";
+
+    if (widgetState.inSheet) {
+      widgetState.inSheet = false;
+      widgetState.mountTarget = null;
+      widgetState.productUrl = "";
+      widgetState.config = null;
+      widgetState.productId = null;
+      widgetState.selectedOffer = null;
+      widgetState.paint = null;
+    }
+
+    if (wasOpen) {
+      emit("namaa:sheet-closed", { productId: productId });
+    }
+  }
+
+  function defaultBuyMode(config) {
+    var appearance = (config && config.appearance) || {};
+
+    return config && config.mode === "both" && appearance.default_choice === "one_time" ? "one_time" : "subscribe";
+  }
+
+  function remount() {
+    if (widgetState.config && isProductPage()) {
+      renderProductWidget(true);
+    }
+  }
+
+  // The dashboard's card preview: the real badge code on a sample card.
+  function previewCards(options) {
+    var id = String(options.productId || "preview-card");
+    var existing = document.querySelectorAll('.namaa-card-badge[data-product-id="' + id + '"]');
+
+    Array.prototype.forEach.call(existing, function (node) {
+      node.remove();
+    });
+
+    cardState.appearance = options.appearance || {};
+    cardState.enabled = Boolean(cardState.appearance.show_on_cards);
+    cardState.guard = false;
+    cardState.known[id] = options.product || false;
+    decorateCards();
+
+    existing = document.querySelector('.namaa-card-badge[data-product-id="' + id + '"]');
+
+    if (existing) {
+      existing.tabIndex = -1;
+      existing.addEventListener("click", function (event) {
+        event.stopImmediatePropagation();
+      }, true);
+    }
+
+    return existing;
+  }
+
+  // The merchant dashboard draws this same widget on a sample product page, so the preview is the real thing.
+  function preview(options) {
+    var config = {
+      enabled: true,
+      mode: options.mode === "subscription" ? "subscription" : "both",
+      offers: options.offers || [],
+      appearance: options.appearance || {},
+    };
+
+    widgetState.preview = true;
+    widgetState.config = config;
+    widgetState.productId = "preview";
+    widgetState.listPrice = Number(options.price) || 100;
+    widgetState.regularPrice = 0;
+    widgetState.selectedOffer = decorateOffer(config.offers[0], widgetState.listPrice);
+    widgetState.buyMode = defaultBuyMode(config);
+
+    injectStyles();
+    hideNativeAtc("preview");
+    renderProductWidget(true);
+
+    return document.getElementById("namaa-widget-container");
+  }
+
   function markReady(storeId, username) {
     window.Namaa = {
       version: VERSION,
       storeId: storeId,
       username: username,
+      remount: remount,
+      rescan: scanCards,
     };
 
     window.NamaaStorefrontSDK = window.Namaa;
@@ -1853,6 +2500,7 @@
     bindCartPageWatch();
     fetchStorefrontConfig(storeId, currentProductId());
     renderAccountSubscriptions(storeId);
+    watchCards(storeId);
   }
 
   function accountHeading() {
@@ -2208,6 +2856,11 @@
     }
 
     markReady(configGet("store.id"), configGet("store.username"));
+  }
+
+  if (window.NamaaPreview) {
+    window.Namaa = { version: VERSION, preview: preview, previewCards: previewCards };
+    return;
   }
 
   boot(0);
