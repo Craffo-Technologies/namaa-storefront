@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.4.3";
+  var VERSION = "0.4.4";
   var DEFAULT_APP_ID = 616179871;
   var STYLE_ID = "namaa-widget-styles";
   var APPEARANCE_STYLE_ID = "namaa-appearance-styles";
@@ -27,6 +27,7 @@
     couponEnsured: "",
     pendingCoupon: null,
     preview: false,
+    answeredFor: null,
   };
   var cardState = { storeId: null, known: {}, queued: {}, timer: null, observer: null, enabled: false, appearance: {} };
 
@@ -90,41 +91,48 @@
       "html.namaa-active[data-namaa-product] salla-installment { display:none !important; }",
       ".namaa-widget { font-family: var(--namaa-font); color: var(--namaa-text); margin: 12px 0 16px; direction: rtl; text-align: right; }",
       ".namaa-widget * { box-sizing: border-box; }",
-      ".namaa-choices { display: grid; gap: 8px; }",
-      ".namaa-choice { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; width: 100%; border: 1px solid var(--namaa-border); background: #fff; border-radius: var(--namaa-radius); padding: 12px 14px; cursor: pointer; text-align: right; font: inherit; color: inherit; }",
-      ".namaa-choice:hover { border-color: var(--namaa-primary); }",
-      ".namaa-choice.is-selected { border-color: var(--namaa-primary); box-shadow: 0 0 0 1px var(--namaa-primary); }",
-      ".namaa-choice__main { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }",
-      ".namaa-radio { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 2px; border: 2px solid var(--namaa-border); border-radius: 999px; }",
-      ".namaa-choice.is-selected .namaa-radio { border-color: var(--namaa-primary); box-shadow: inset 0 0 0 4px var(--namaa-primary); }",
+      ".namaa-choices { display: grid; gap: 10px; }",
+      ".namaa-choice { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; border: 1px solid var(--namaa-border); background: #fff; border-radius: var(--namaa-radius); padding: 14px; cursor: pointer; text-align: right; font: inherit; color: inherit; transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; }",
+      ".namaa-choice:hover { border-color: color-mix(in srgb, var(--namaa-primary) 45%, var(--namaa-border)); }",
+      ".namaa-choice:focus-visible, .namaa-chip:focus-visible, .namaa-btn:focus-visible, .namaa-learn:focus-visible { outline: 2px solid var(--namaa-primary); outline-offset: -2px; }",
+      ".namaa-choice.is-selected { border-color: var(--namaa-primary); box-shadow: inset 0 0 0 1px var(--namaa-primary); background: color-mix(in srgb, var(--namaa-primary) 5%, #fff); }",
+      ".namaa-choice__main { display: flex; align-items: center; gap: 10px; min-width: 0; }",
+      ".namaa-radio { flex: 0 0 18px; width: 18px; height: 18px; border: 1.5px solid color-mix(in srgb, var(--namaa-text, #111) 30%, #fff); border-radius: 999px; background: #fff; transition: border-color .15s ease, box-shadow .15s ease; }",
+      ".namaa-choice.is-selected .namaa-radio { border-color: var(--namaa-primary); box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 9px var(--namaa-primary); }",
       ".namaa-choice__copy { display: grid; gap: 6px; min-width: 0; }",
-      ".namaa-choice__label { font-weight: 700; overflow-wrap: anywhere; }",
+      ".namaa-choice__label { font-size: 14px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }",
       ".namaa-choice__hint { font-size: 12px; color: var(--namaa-muted); }",
-      ".namaa-learn { display: block; width: 100%; margin-top: 10px; background: none; border: 0; padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--namaa-muted); cursor: pointer; text-align: center; text-decoration: none; }",
-      ".namaa-learn:hover { color: var(--namaa-primary); text-decoration: underline; }",
-      ".namaa-money { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex-shrink: 0; }",
-      ".namaa-money strong { font-size: 15px; font-weight: 800; }",
+      ".namaa-learn { display: flex; align-items: center; justify-content: center; gap: 6px; width: fit-content; margin: 12px auto 0; background: none; border: 0; padding: 2px 4px; font: inherit; font-size: 12px; font-weight: 500; color: var(--namaa-muted); cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }",
+      ".namaa-learn::before { content: '?'; display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1px solid currentColor; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1; text-decoration: none; opacity: .8; }",
+      ".namaa-learn:hover { color: var(--namaa-primary); text-decoration-color: currentColor; }",
+      ".namaa-money { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; line-height: 1.3; white-space: nowrap; }",
+      ".namaa-money strong { font-size: 16px; font-weight: 800; }",
       ".namaa-money s { color: var(--namaa-muted); font-size: 12px; }",
-      ".namaa-save { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; background: var(--namaa-bg); border-radius: 999px; padding-block: 3px; padding-inline: 8px; font-size: 12px; line-height: 1.3; color: var(--namaa-primary); }",
+      ".namaa-save { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; background: color-mix(in srgb, var(--namaa-primary) 10%, #fff); border-radius: 999px; padding-block: 2px; padding-inline: 9px; font-size: 12px; line-height: 1.5; color: var(--namaa-primary); white-space: nowrap; }",
       ".namaa-save__pct { font-weight: 800; }",
-      ".namaa-save__amt { font-weight: 600; color: var(--namaa-muted); margin-inline-start: 8px; padding-inline-start: 8px; border-inline-start: 1px solid var(--namaa-border); }",
+      ".namaa-save__amt { font-weight: 600; margin-inline-start: 6px; padding-inline-start: 6px; border-inline-start: 1px solid color-mix(in srgb, var(--namaa-primary) 30%, transparent); }",
       ".namaa-ship { display: inline-flex; width: fit-content; background: var(--namaa-bg); border-radius: 999px; padding: 3px 8px; font-size: 12px; font-weight: 800; color: var(--namaa-primary); }",
-      ".namaa-sub-extra { margin: 8px 0 0; }",
-      ".namaa-chips { display: flex; flex-wrap: wrap; gap: 8px; }",
-      ".namaa-chip { appearance: none; border: 1px solid var(--namaa-border); background: #fff; border-radius: 999px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; color: inherit; }",
-      ".namaa-chip.is-selected { border-color: var(--namaa-primary); box-shadow: 0 0 0 1px var(--namaa-primary); font-weight: 700; }",
-      ".namaa-actions { margin-top: 12px; }",
-      ".namaa-btn { appearance: none; border: 0; border-radius: var(--namaa-btn-radius, var(--namaa-radius)); padding: 13px 16px; font: inherit; font-weight: 800; cursor: pointer; width: 100%; }",
+      ".namaa-sub-extra:not(:empty) { margin: 14px 0 0; }",
+      ".namaa-chips__label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--namaa-muted); }",
+      ".namaa-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--namaa-bg); border-radius: var(--namaa-radius); }",
+      ".namaa-chip { appearance: none; flex: 1 1 0; min-width: max-content; border: 0; background: transparent; border-radius: calc(var(--namaa-radius) - 3px); padding: 9px 12px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--namaa-muted); text-align: center; transition: background-color .15s ease, color .15s ease, box-shadow .15s ease; }",
+      ".namaa-chip:hover { color: var(--namaa-text, inherit); }",
+      ".namaa-chip.is-selected { background: #fff; color: var(--namaa-primary); font-weight: 700; box-shadow: 0 1px 2px rgba(17,24,39,.08), 0 0 0 1px color-mix(in srgb, var(--namaa-primary) 25%, transparent); }",
+      ".namaa-actions { margin-top: 14px; }",
+      ".namaa-btn { appearance: none; border: 0; border-radius: var(--namaa-btn-radius, var(--namaa-radius)); min-height: 48px; padding: 12px 16px; font: inherit; font-size: 15px; font-weight: 700; line-height: 1.4; cursor: pointer; width: 100%; transition: background-color .15s ease, transform .1s ease; }",
+      ".namaa-btn:active { transform: scale(.99); }",
       ".namaa-btn:disabled { opacity: .65; cursor: wait; }",
       ".namaa-btn--primary { background: var(--namaa-primary); color: var(--namaa-on-primary); }",
       ".namaa-btn--primary:hover { background: var(--namaa-primary-dark); }",
       ".namaa-widget--btn-outlined .namaa-btn--primary { background: transparent; color: var(--namaa-primary); box-shadow: inset 0 0 0 1.5px var(--namaa-primary); }",
       ".namaa-widget--btn-outlined .namaa-btn--primary:hover { background: color-mix(in srgb, var(--namaa-primary) 8%, transparent); }",
       ".namaa-widget--side_by_side .namaa-choices { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }",
-      ".namaa-widget--side_by_side .namaa-choice { flex-direction: column; gap: 8px; padding: 10px 12px; }",
-      ".namaa-widget--side_by_side .namaa-money { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px; }",
-      ".namaa-widget--side_by_side .namaa-save { flex-wrap: wrap; row-gap: 2px; }",
-      ".namaa-widget--side_by_side .namaa-save__amt { margin-inline-start: 6px; padding-inline-start: 0; border-inline-start: 0; }",
+      ".namaa-widget--side_by_side .namaa-choices { margin-top: 18px; }",
+      ".namaa-widget--side_by_side .namaa-choice { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 12px 12px; }",
+      ".namaa-widget--side_by_side .namaa-money { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 6px; padding-inline-start: 28px; white-space: normal; }",
+      // Side by side, the saving sits on the card's top edge so both cards keep the same two rows.
+      ".namaa-widget--side_by_side .namaa-save { position: absolute; top: 0; inset-inline-end: 10px; max-width: calc(100% - 20px); transform: translateY(-50%); overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--namaa-primary) 12%, #fff); box-shadow: 0 0 0 1px color-mix(in srgb, var(--namaa-primary) 35%, #fff); }",
+      "@media (prefers-reduced-motion: reduce) { .namaa-choice, .namaa-chip, .namaa-btn, .namaa-radio { transition: none; } }",
       ".namaa-banner { background: var(--namaa-bg); border: 1px solid var(--namaa-border); border-radius: var(--namaa-radius); padding: 14px 16px; margin: 0 0 20px; direction: rtl; text-align: right; display: block; font-family: var(--namaa-font); color: var(--namaa-text); }",
       ".namaa-banner strong { display: block; color: var(--namaa-primary); margin-bottom: 4px; }",
       ".namaa-banner p { margin: 0; font-size: 13px; line-height: 1.7; color: var(--namaa-muted); }",
@@ -432,11 +440,79 @@
 
     if (window.salla && typeof window.salla.money === "function") {
       try {
-        return window.salla.money(amount);
+        return matchStoreDigits(window.salla.money(amount));
       } catch (error) {}
     }
 
-    return Number(amount).toFixed(2) + " ر.س";
+    return matchStoreDigits(Number(amount).toFixed(2) + " ر.س");
+  }
+
+  // Which digits the store's own prices use on this page: "latn" (123), "arab" (١٢٣) or null when
+  // it cannot tell. salla.money() can give Arabic digits on a theme that prints Western ones.
+  function storeDigits() {
+    var nodes;
+    var i;
+    var text;
+    var latn = 0;
+    var arab = 0;
+
+    if (widgetState.preview) {
+      return null;
+    }
+
+    nodes = document.querySelectorAll("i.sicon-sar, .total-price, .before-price, .s-product-card-price, .price-wrapper");
+
+    for (i = 0; i < nodes.length && i < 60; i += 1) {
+      if (nodes[i].closest(".namaa-widget, .namaa-card-badge, .namaa-banner, .namaa-cart-badge, .namaa-modal, .namaa-account, header, nav, footer, salla-cart-summary")) {
+        continue;
+      }
+
+      text = (nodes[i].tagName === "I" && nodes[i].parentNode ? nodes[i].parentNode.textContent : nodes[i].textContent) || "";
+
+      if (/[0-9]/.test(text)) {
+        latn += 1;
+      } else if (/[\u0660-\u0669\u06F0-\u06F9]/.test(text)) {
+        arab += 1;
+      }
+    }
+
+    if (latn === arab) {
+      return null;
+    }
+
+    return latn > arab ? "latn" : "arab";
+  }
+
+  function matchStoreDigits(html) {
+    var style = storeDigits();
+
+    if (!style) {
+      return html;
+    }
+
+    // Only the text between tags: the currency icon's markup is left as it is.
+    return String(html).replace(/(^|>)([^<]+)/g, function (all, open, text) {
+      if (style === "latn") {
+        text = text
+          .replace(/[\u0660-\u0669]/g, function (d) {
+            return String(d.charCodeAt(0) - 0x0660);
+          })
+          .replace(/[\u06F0-\u06F9]/g, function (d) {
+            return String(d.charCodeAt(0) - 0x06f0);
+          })
+          .replace(/\u066B/g, ".")
+          .replace(/\u066C/g, ",");
+      } else {
+        text = text
+          .replace(/(\d)\.(\d)/g, "$1\u066B$2")
+          .replace(/(\d),(\d)/g, "$1\u066C$2")
+          .replace(/\d/g, function (d) {
+            return String.fromCharCode(0x0660 + Number(d));
+          });
+      }
+
+      return open + text;
+    });
   }
 
   function moneyStack(now, was) {
@@ -1367,7 +1443,7 @@
         var chips = document.createElement("div");
         chips.className = "namaa-chips";
         chips.setAttribute("role", "listbox");
-        chips.setAttribute("aria-label", "عروض الاشتراك");
+        chips.setAttribute("aria-label", "يتكرر الطلب");
 
         config.offers.forEach(function (raw) {
           var decorated = decorateOffer(raw, listPrice);
@@ -1384,6 +1460,10 @@
           chips.appendChild(chip);
         });
 
+        var chipsLabel = document.createElement("span");
+        chipsLabel.className = "namaa-chips__label";
+        chipsLabel.textContent = "يتكرر الطلب";
+        extra.appendChild(chipsLabel);
         extra.appendChild(chips);
       }
 
@@ -2039,7 +2119,8 @@
     });
   }
 
-  function fetchStorefrontConfig(storeId, productId) {
+  // onRoute: the theme changed page without reloading, and may still report the page it left.
+  function fetchStorefrontConfig(storeId, productId, onRoute) {
     if (!storeId || !productId) {
       console.info("[Namaa] storefront config skipped", { storeId: storeId, productId: productId });
       maybeShowCartBanner();
@@ -2049,6 +2130,12 @@
     loadStorefrontConfig(storeId, productId)
       .then(function (payload) {
         var listPrice;
+
+        if (onRoute && String(productId) !== routeProductId()) {
+          return;
+        }
+
+        widgetState.answeredFor = String(productId);
 
         if (window.Namaa) {
           window.Namaa.config = payload;
@@ -2075,7 +2162,7 @@
           currency: currentCurrencyCode(),
         });
 
-        if (isProductPage()) {
+        if (onRoute || isProductPage()) {
           renderWhenThemeReady(0);
         }
 
@@ -2357,6 +2444,114 @@
     return document.getElementById("namaa-widget-container");
   }
 
+  function routeProductId() {
+    var match = /\/p(\d+)\/?$/.exec(window.location.pathname || "");
+    var el;
+
+    if (match) {
+      return match[1];
+    }
+
+    el = document.querySelector('salla-add-product-button[type="submit"][product-id]');
+
+    return el && String(configGet("page.slug") || "") === "product.single" ? el.getAttribute("product-id") : null;
+  }
+
+  // React themes change page without reloading, so the script would keep the page it started on:
+  // no widget on a product opened from the home page, and a hidden buy button on the next product.
+  // On each new path, drop the old widget and load the offers of the product now shown.
+  function bindRouteWatch(storeId) {
+    var lastPath = window.location.pathname;
+    var turn = 0;
+    var retries = 0;
+    var askedAt = 0;
+
+    function waitForProduct(mine, attempt) {
+      var id;
+
+      if (mine !== turn) {
+        return;
+      }
+
+      id = routeProductId();
+
+      if (id) {
+        fetchStorefrontConfig(storeId, id, true);
+        return;
+      }
+
+      if (attempt < 8) {
+        window.setTimeout(function () {
+          waitForProduct(mine, attempt + 1);
+        }, 250);
+      }
+    }
+
+    // Same page, a few seconds on: ask again if the offers never arrived, and put the widget
+    // back if the theme redrew the product after it was placed.
+    function keepUp() {
+      var id;
+
+      if (!askedAt || Date.now() - askedAt < 4000) {
+        return;
+      }
+
+      id = /\/p(\d+)\/?$/.exec(lastPath);
+
+      if (!id) {
+        return;
+      }
+
+      if (widgetState.answeredFor !== id[1]) {
+        if (retries < 2) {
+          retries += 1;
+          askedAt = Date.now();
+          fetchStorefrontConfig(storeId, id[1], true);
+        }
+
+        return;
+      }
+
+      if (widgetState.config && widgetState.productId === id[1] && !document.getElementById("namaa-widget-container")) {
+        renderProductWidget();
+      }
+    }
+
+    function check() {
+      var old;
+
+      if (window.location.pathname === lastPath) {
+        keepUp();
+        return;
+      }
+
+      lastPath = window.location.pathname;
+      turn += 1;
+      retries = 0;
+      askedAt = Date.now();
+
+      old = document.getElementById("namaa-widget-container");
+
+      if (old && old.parentNode) {
+        old.parentNode.removeChild(old);
+      }
+
+      widgetState.config = null;
+      widgetState.productId = null;
+      widgetState.selectedOffer = null;
+      widgetState.regularPrice = 0;
+      widgetState.answeredFor = null;
+      showNativeAtc();
+      document.documentElement.removeAttribute("data-namaa-product");
+
+      waitForProduct(turn, 0);
+      renderAccountSubscriptions(storeId);
+    }
+
+    window.addEventListener("popstate", check);
+    window.setInterval(check, 300);
+  }
+
   function markReady(storeId, username) {
     window.Namaa = {
       version: VERSION,
@@ -2384,6 +2579,7 @@
     fetchStorefrontConfig(storeId, currentProductId());
     renderAccountSubscriptions(storeId);
     watchCards(storeId);
+    bindRouteWatch(storeId);
   }
 
   function accountHeading() {
