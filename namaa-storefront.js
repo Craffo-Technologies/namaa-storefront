@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.4.2";
+  var VERSION = "0.4.3";
   var DEFAULT_APP_ID = 616179871;
   var STYLE_ID = "namaa-widget-styles";
   var APPEARANCE_STYLE_ID = "namaa-appearance-styles";
@@ -192,6 +192,12 @@
 
     if (el) {
       return el.getAttribute("product-id") || el.getAttribute("data-product-id") || el.getAttribute("data-id");
+    }
+
+    // React themes set neither product.id nor the add-to-cart button when the script starts;
+    // on a single product page the page id is the product id.
+    if (String(configGet("page.slug") || "") === "product.single" && configGet("page.id")) {
+      return String(configGet("page.id"));
     }
 
     return null;
@@ -2001,6 +2007,38 @@
     });
   }
 
+  function productAnchorReady() {
+    return Boolean(
+      document.querySelector(
+        '[data-namaa-slot="product"], .sticky-product-bar__quantity, salla-add-product-button[type="submit"], salla-installment, .sticky-product-bar'
+      )
+    );
+  }
+
+  // React themes draw the product after the script has its config, and may redraw it once more.
+  // Wait for the buy area (3 seconds if the theme only has a bare form, 10 at most), then put
+  // the widget back if a redraw dropped it.
+  function renderWhenThemeReady(attempt) {
+    var ready = productAnchorReady() || (attempt >= 12 && Boolean(productForm()));
+
+    if (!ready && attempt < 40) {
+      window.setTimeout(function () {
+        renderWhenThemeReady(attempt + 1);
+      }, 250);
+      return;
+    }
+
+    renderProductWidget();
+
+    [1000, 3000].forEach(function (delay) {
+      window.setTimeout(function () {
+        if (isProductPage() && !document.getElementById("namaa-widget-container")) {
+          renderProductWidget();
+        }
+      }, delay);
+    });
+  }
+
   function fetchStorefrontConfig(storeId, productId) {
     if (!storeId || !productId) {
       console.info("[Namaa] storefront config skipped", { storeId: storeId, productId: productId });
@@ -2038,7 +2076,7 @@
         });
 
         if (isProductPage()) {
-          renderProductWidget();
+          renderWhenThemeReady(0);
         }
 
         maybeShowCartBanner();
