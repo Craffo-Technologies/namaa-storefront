@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.4.4";
+  var VERSION = "0.4.5";
   var DEFAULT_APP_ID = 616179871;
   var STYLE_ID = "namaa-widget-styles";
   var APPEARANCE_STYLE_ID = "namaa-appearance-styles";
@@ -89,7 +89,7 @@
         "; --namaa-text: var(--main-text-color, inherit); --namaa-muted: var(--color-text, #6b7280); --namaa-bg: var(--color-grey, #f5f7f9); --namaa-border: var(--color-light-grey, #eeeeee); --namaa-radius: var(--s-radius, 12px); --namaa-font: var(--font-main, inherit); }",
       "html.namaa-active[data-namaa-product] salla-add-product-button[type='submit'], html.namaa-active[data-namaa-product] salla-add-product-button[data-testid='store-product-add-to-cart'] { position:absolute !important; width:1px !important; height:1px !important; padding:0 !important; margin:-1px !important; overflow:hidden !important; clip:rect(0,0,0,0) !important; white-space:nowrap !important; border:0 !important; }",
       "html.namaa-active[data-namaa-product] salla-installment { display:none !important; }",
-      ".namaa-widget { font-family: var(--namaa-font); color: var(--namaa-text); margin: 12px 0 16px; direction: rtl; text-align: right; }",
+      ".namaa-widget { font-family: var(--namaa-font); color: var(--namaa-text); margin: 12px 0 16px; direction: rtl; text-align: right; align-self: stretch; }",
       ".namaa-widget * { box-sizing: border-box; }",
       ".namaa-choices { display: grid; gap: 10px; }",
       ".namaa-choice { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; border: 1px solid var(--namaa-border); background: #fff; border-radius: var(--namaa-radius); padding: 14px; cursor: pointer; text-align: right; font: inherit; color: inherit; transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; }",
@@ -1315,11 +1315,34 @@
     } catch (error) {}
   }
 
+  function floatingBar(el) {
+    var bar = el && el.closest(".sticky-product-bar");
+
+    return bar && window.getComputedStyle(bar).position === "fixed" ? bar : null;
+  }
+
+  // The theme may draw the product's options after the widget is in: keep the widget right above the pinned bar.
+  function seatAboveBar() {
+    var node = document.getElementById("namaa-widget-container");
+    var bar = floatingBar(document.querySelector(".sticky-product-bar"));
+
+    if (node && bar && node.parentNode === bar.parentNode && node.nextElementSibling !== bar) {
+      bar.insertAdjacentElement("beforebegin", node);
+    }
+  }
+
   function mountAfterAnchor(node) {
     var qtyBox = document.querySelector(".sticky-product-bar__quantity");
     var submitBtn = document.querySelector('salla-add-product-button[type="submit"]');
     var installment = document.querySelector("salla-installment");
     var sticky = document.querySelector(".sticky-product-bar");
+    var floating = floatingBar(qtyBox || sticky);
+
+    // A buy bar pinned over the page (phones) is too small for the options: they go in the page, just above it.
+    if (floating) {
+      floating.insertAdjacentElement("beforebegin", node);
+      return true;
+    }
 
     if (qtyBox) {
       qtyBox.insertAdjacentElement("afterend", node);
@@ -2115,6 +2138,8 @@
         if (isProductPage() && !document.getElementById("namaa-widget-container")) {
           renderProductWidget();
         }
+
+        seatAboveBar();
       }, delay);
     });
   }
